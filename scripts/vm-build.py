@@ -101,6 +101,25 @@ def wait_port(port, deadline):
     return False
 
 
+def decompress_with_retry(url, zst_path, out_path, attempts=3):
+    """Decompress the .zst; if it's truncated, re-download and retry. GitHub release assets redirect to
+    objects.githubusercontent.com and a connection can drop a few bytes short even when the byte count
+    matches a partial header — so we verify by actually decompressing."""
+    for k in range(1, attempts + 1):
+        if not os.path.exists(zst_path):
+            download(url, zst_path)
+        r = subprocess.run(["zstd", "-d", "-f", zst_path, "-o", out_path])
+        if r.returncode == 0:
+            return True
+        print(f"    zstd failed (attempt {k}/{attempts}); re-downloading")
+        try:
+            os.remove(zst_path)
+        except OSError:
+            pass
+        download(url, zst_path)
+    return False
+
+
 def _sq(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
@@ -147,12 +166,11 @@ def rewrite_qemu_spec(raw, qemu_bin, disk, ssport, serial, work, vars_path, smp=
             i += 2
             continue
         if a == "-chardev":
-            # serial chardev: repoint logfile, drop its own port; we use -serial file: below.
-            out.extend(["-chardev", f"file,id=serial0,path={serial}"])
+            # serial chardev entry: drop it entirely; we add a plain -serial file: below.
             i += 2
             continue
         if a == "-serial":
-            out.extend(["-serial", "chardev:serial0"])
+            out.extend(["-serial", f"file:{serial}"])
             i += 2
             continue
         if a == "-netdev":
@@ -264,9 +282,8 @@ def main():
             profile = {}
 
     print("  decompressing qcow2 (zstd)")
-    rzst = subprocess.run(["zstd", "-d", "-f", qcow_zst, "-o", qcow])
-    if rzst.returncode != 0:
-        sys.exit("zstd decompress failed")
+    if not decompress_with_retry(assets[qcow_name], qcow_zst, qcow):
+        sys.exit("zstd decompress failed after retries (download truncated)")
 
     # Grow the disk so the in-guest rust toolchain (rust+cargo is ~2 GiB on disk) fits. qcow2 grows the
     # virtual size; the guest filesystem usually auto-extends on boot (FreeBSD/illumos) or we expand it
