@@ -214,7 +214,7 @@ jobs:
   # ---------------------------------------------------------------- QEMU VM: Haiku
   haiku:
     name: Haiku (QEMU VM)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -235,7 +235,7 @@ jobs:
   # ---------------------------------------------------------------- QEMU VM: GNU/Hurd
   hurd:
     name: GNU/Hurd (QEMU VM)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
