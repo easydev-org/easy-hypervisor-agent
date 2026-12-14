@@ -375,6 +375,27 @@ def main():
             print("  serial tail:", serial_tail(3000))
             sys.exit("ssh never authenticated")
 
+        # Grow the guest FILESYSTEM into the resized disk (qemu-img resize grew the block device; the fs
+        # inside is still the original size, so installing rust ~2 GiB would fill it and pkg dies). Best
+        # effort per OS; ignore failures.
+        growfs = {
+            "freebsd": "rootdev=$(mount | awk '/ \\/ /{print $1}'); disk=${rootdev%p*}; "
+                       "gpart recover ${disk%p*} 2>/dev/null; "
+                       "gpart resize -i 3 ${disk%p*} 2>/dev/null || gpart resize -i 4 ${disk%p*} 2>/dev/null; "
+                       "growfs -y ${rootdev} 2>&1 | tail -2",
+            "netbsd": "growfs / 2>&1 | tail -2 || resize_ffs -y /dev/${rootdev} 2>&1 | tail -2",
+            "openbsd": "true",  # OpenBSD images usually auto-grow
+            "omnios": "zpool online -e rpool $(zpool list -H -o name | head -1) 2>/dev/null; zfs set volsize=auto rpool/ROOT 2>/dev/null; true",
+            "solaris": "zpool online -e rpool $(zpool list -H -o name | head -1) 2>/dev/null; true",
+            "dragonflybsd": "growfs / 2>&1 | tail -2 || true",
+            "haiku": "true",
+            "hurd": "resize2fs $(findmnt -n -o SOURCE /) 2>/dev/null || true",
+        }.get(args.os, "true")
+        gr = subprocess.run(ssh_base + [f"{ssh_user}@127.0.0.1", "sh -c " + _sq(growfs)],
+                            capture_output=True, text=True)
+        if gr.stdout.strip():
+            print("  growfs:", gr.stdout.strip()[:300])
+
         # Prepare a build dir on the guest, stream the repo in via tar-over-ssh.
         run(ssh_base + [f"{ssh_user}@127.0.0.1",
                         "rm -rf /tmp/agent-src && mkdir -p /tmp/agent-src"], check=True)
