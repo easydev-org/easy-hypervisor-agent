@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# PROVIDE: easy_hypervisor_agent
+# REQUIRE: NETWORKING
+# KEYWORD: shutdown
+#
+# /etc/rc.conf:  easy_hypervisor_agent_enable="YES"
+#                easy_hypervisor_agent_connect="10.0.2.2:47590"
+#                easy_hypervisor_agent_token="secret"
+
+. /etc/rc.subr
+
+name="easy_hypervisor_agent"
+rcvar="${name}_enable"
+command="/usr/local/bin/easy-hypervisor-agent"
+pidfile="/var/run/${name}.pid"
+
+load_rc_config "$name"
+: ${easy_hypervisor_agent_enable:="NO"}
+: ${easy_hypervisor_agent_connect:="10.0.2.2:47590"}
+: ${easy_hypervisor_agent_token:=""}
+
+command_args="-connect ${easy_hypervisor_agent_connect} -token ${easy_hypervisor_agent_token}"
+
+run_rc_command "$1"

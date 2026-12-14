@@ -1,0 +1,30 @@
+[package]
+name = "easy-hypervisor-agent"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "In-guest control agent for easy-hypervisor: one static binary, reverse TCP channel, protocol v2."
+repository = "https://github.com/easydev-org/easy-hypervisor-agent"
+build = "build.rs"
+
+[lib]
+name = "easy_hypervisor_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "easy-hypervisor-agent"
+path = "src/main.rs"
+
+[dependencies]
+prost = "0.13"
+sha2 = { version = "0.10", default-features = false }
+
+[build-dependencies]
+prost-build = "0.13"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

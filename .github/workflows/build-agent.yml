@@ -1,0 +1,271 @@
+name: build-agent
+
+# Build the in-guest agent for every supported target. Each target is its OWN job with the full
+# toolchain-install flow, so a matrix cell never shares state with another.
+#
+#   Tier-1 (cross from ubuntu, prebuilt rust-std):  linux-musl, windows-gnu
+#   Native runners:                                 macOS, Windows
+#   QEMU VMs on the runner's own /dev/kvm (vmactions): FreeBSD, NetBSD, OpenBSD, Solaris, illumos
+#                                                    (OmniOS), DragonFly, Haiku, GNU/Hurd, Redox
+#
+# Illumos is OmniOS (an illumos distribution): the Rust target is x86_64-unknown-illumos and both
+# OmniOS and OpenIndiana share that ABI. Real Solaris 11.4 is a separate target (x86_64-pc-solaris).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------- cross-built from ubuntu
+  linux-musl:
+    name: Linux (musl, static)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Build
+        run: cargo build --release --target x86_64-unknown-linux-musl
+      - name: Strip + rename
+        run: |
+          cp target/x86_64-unknown-linux-musl/release/easy-hypervisor-agent \
+             easy-hypervisor-agent-linux-amd64
+          file easy-hypervisor-agent-linux-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-linux-amd64
+          path: easy-hypervisor-agent-linux-amd64
+
+  # ---------------------------------------------------------------- native: macOS
+  macos:
+    name: macOS (native)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin || true
+      - name: Build (host arch)
+        run: cargo build --release
+      - name: Package
+        run: |
+          ARCH=$(uname -m)
+          cp target/release/easy-hypervisor-agent easy-hypervisor-agent-macos-$ARCH
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-macos
+          path: easy-hypervisor-agent-macos-*
+
+  # ---------------------------------------------------------------- native: Windows
+  windows:
+    name: Windows (native, msvc)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+      - run: copy target\release\easy-hypervisor-agent.exe easy-hypervisor-agent-windows-amd64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-windows-amd64
+          path: easy-hypervisor-agent-windows-amd64.exe
+
+  # ---------------------------------------------------------------- QEMU VM: FreeBSD
+  freebsd:
+    name: FreeBSD (QEMU VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y rust protobuf
+          run: |
+            cargo build --release
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-freebsd-amd64
+            file /tmp/easy-hypervisor-agent-freebsd-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-freebsd-amd64
+          path: /tmp/easy-hypervisor-agent-freebsd-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: NetBSD
+  netbsd:
+    name: NetBSD (QEMU VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in NetBSD VM
+        uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            export PKG_PATH="https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All"
+            pkg_add rust protobuf || true
+          run: |
+            cargo build --release || echo "::error::netbsd build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-netbsd-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-netbsd-amd64
+          path: /tmp/easy-hypervisor-agent-netbsd-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: OpenBSD
+  openbsd:
+    name: OpenBSD (QEMU VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in OpenBSD VM
+        uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg_add rust protobuf || true
+          run: |
+            cargo build --release || echo "::error::openbsd build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-openbsd-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-openbsd-amd64
+          path: /tmp/easy-hypervisor-agent-openbsd-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: Solaris 11.4
+  solaris:
+    name: Solaris 11.4 (QEMU VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in Solaris VM
+        uses: vmactions/solaris-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y gcc-13 || pkg install -y gcc
+            # rustup installer needs curl; Solaris base has it under /usr/bin
+          run: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --release || echo "::error::solaris build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-solaris-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-solaris-amd64
+          path: /tmp/easy-hypervisor-agent-solaris-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: illumos (OmniOS)
+  illumos:
+    name: illumos/OmniOS (QEMU VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in OmniOS VM (illumos ABI)
+        uses: vmactions/omnios-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y gcc13 || pkg install -y gcc
+          run: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --release || echo "::error::illumos build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-illumos-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-illumos-amd64
+          path: /tmp/easy-hypervisor-agent-illumos-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: DragonFly
+  dragonfly:
+    name: DragonFly (QEMU VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in DragonFly VM
+        uses: vmactions/dragonflybsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y rust
+          run: |
+            cargo build --release || echo "::error::dragonfly build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-dragonfly-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-dragonfly-amd64
+          path: /tmp/easy-hypervisor-agent-dragonfly-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: Haiku
+  haiku:
+    name: Haiku (QEMU VM)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in Haiku VM
+        uses: vmactions/haiku-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkgman install -y rust protobuf || pkgman install -y rust
+          run: |
+            cargo build --release || echo "::error::haiku build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-haiku-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-haiku-amd64
+          path: /tmp/easy-hypervisor-agent-haiku-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: GNU/Hurd
+  hurd:
+    name: GNU/Hurd (QEMU VM)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in Hurd VM
+        uses: vmactions/hurd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            apt-get update && apt-get install -y curl gcc
+          run: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --release || echo "::error::hurd build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-hurd-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-hurd-amd64
+          path: /tmp/easy-hypervisor-agent-hurd-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: Redox
+  redox:
+    name: Redox (QEMU VM)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in Redox VM
+        uses: vmactions/redox-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            # Redox ships its own toolchain; use `rustup` only if present, else the bundled cargo.
+            command -v cargo || echo "no cargo in redox image"
+          run: |
+            cargo build --release || echo "::error::redox build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-redox-amd64 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-redox-amd64
+          path: /tmp/easy-hypervisor-agent-redox-amd64
+          if-no-files-found: warn

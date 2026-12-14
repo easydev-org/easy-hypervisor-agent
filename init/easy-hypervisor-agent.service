@@ -1,0 +1,17 @@
+[Unit]
+Description=easy-hypervisor in-guest control agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=AGENT_PORT=47590
+Environment=AGENT_CONNECT=10.0.2.2:47590
+# AGENT_TOKEN is set by the appliance image; it gates every op but ping.
+ExecStart=/usr/local/bin/easy-hypervisor-agent -connect ${AGENT_CONNECT} -token ${AGENT_TOKEN}
+User=root
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
