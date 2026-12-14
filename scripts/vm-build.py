@@ -129,7 +129,7 @@ def _find_firmware():
     return code, vars_t
 
 
-def rewrite_qemu_spec(raw, qemu_bin, disk, ssport, serial, work, vars_path):
+def rewrite_qemu_spec(raw, qemu_bin, disk, ssport, serial, work, vars_path, smp=None, mem=None):
     """Take anyvm's exact qemu arg list for an OS and rewrite only the per-run paths/ports."""
     code_fw, vars_fw = _find_firmware()
     out = [qemu_bin]
@@ -138,6 +138,14 @@ def rewrite_qemu_spec(raw, qemu_bin, disk, ssport, serial, work, vars_path):
     while i < n:
         a = raw[i]
         nxt = raw[i + 1] if i + 1 < n else None
+        if a == "-smp" and smp is not None:
+            out.extend(["-smp", str(smp)])
+            i += 2
+            continue
+        if a == "-m" and mem is not None:
+            out.extend(["-m", str(mem)])
+            i += 2
+            continue
         if a == "-chardev":
             # serial chardev: repoint logfile, drop its own port; we use -serial file: below.
             out.extend(["-chardev", f"file,id=serial0,path={serial}"])
@@ -290,7 +298,8 @@ def main():
     vars_path = os.path.join(work, "efi-vars.fd")
     if os.path.exists(spec_path):
         raw = json.load(open(spec_path))["qemu"]
-        qemu = rewrite_qemu_spec(raw, qemu_bin, qcow, ssport, serial, work, vars_path)
+        qemu = rewrite_qemu_spec(raw, qemu_bin, qcow, ssport, serial, work, vars_path,
+                                  smp=int(args.cpus), mem=int(args.mem))
     else:
         qemu = fallback_qemu(qemu_bin, qcow, ssport, serial, args.cpus, args.mem)
     print("  qemu:", " ".join(qemu))
@@ -306,7 +315,7 @@ def main():
         "ssh", "-i", key, "-p", str(ssport),
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
         "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
+        "-o", "ConnectTimeout=30", "-o", "ServerAliveInterval=15",
     ]
     scp_base = [
         "scp", "-i", key, "-P", str(ssport),
@@ -369,7 +378,7 @@ def main():
         # NOTE: a single unknown package name makes the whole pkg install abort, so only name packages
         # that exist on each OS (FreeBSD's `rust` already includes cargo).
         if args.os == "freebsd":
-            prep = ("export ASSUME_ALWAYS_YES=yes; pkg bootstrap -f || true; pkg install -y rust curl")
+            prep = ("export ASSUME_ALWAYS_YES=yes; pkg install -y rust curl")
         elif args.os == "netbsd":
             prep = ("export PKG_PATH=\"https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All\"; "
                     "pkg_add rust curl")
