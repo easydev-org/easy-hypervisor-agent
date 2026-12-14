@@ -223,7 +223,8 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkgman install -y rust protobuf || pkgman install -y rust
+            pkgman update -y || true
+            pkgman install -y rust || pkgman install -y rust_bin || true
           run: |
             cargo build --release || echo "::error::haiku build failed"
             cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-haiku-amd64
@@ -244,12 +245,14 @@ jobs:
         with:
           usesh: true
           prepare: |
-            apt-get update && apt-get install -y curl gcc
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update || true
+            apt-get install -y cargo rustc gcc curl ca-certificates || true
           run: |
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-            . "$HOME/.cargo/env"
+            command -v cargo && cargo --version
             cargo build --release || echo "::error::hurd build failed"
             cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-hurd-amd64
+            file /tmp/easy-hypervisor-agent-hurd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-hurd-amd64
