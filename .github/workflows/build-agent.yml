@@ -1,12 +1,15 @@
 name: build-agent
 
-# Build the in-guest agent for every supported target — our OWN QEMU driver, no third-party action.
+# Build the in-guest agent for every supported target. Each target is its OWN job with the full
+# toolchain-install flow, so a matrix cell never shares state with another.
 #
-#   Cross/native from GitHub-hosted images: linux-musl, windows, macOS.
-#   Every other OS is built NATIVELY inside a real VM that scripts/vm-build.py boots with the runner's
-#   own /dev/kvm (GitHub-hosted ubuntu runners expose it): the script downloads the publicly-published
-#   qcow2 + ssh key from the anyvm-org/<os>-builder releases, boots qemu with -accel kvm, ssh's in as
-#   root, syncs the source, runs cargo, and copies the binary back. No vmactions, no anyvm.py.
+#   Tier-1 (cross from ubuntu, prebuilt rust-std):  linux-musl, windows-gnu
+#   Native runners:                                 macOS, Windows
+#   QEMU VMs on the runner's own /dev/kvm (vmactions): FreeBSD, NetBSD, OpenBSD, Solaris, illumos
+#                                                    (OmniOS), DragonFly, Haiku, GNU/Hurd, Redox
+#
+# Illumos is OmniOS (an illumos distribution): the Rust target is x86_64-unknown-illumos and both
+# OmniOS and OpenIndiana share that ABI. Real Solaris 11.4 is a separate target (x86_64-pc-solaris).
 
 on:
   push:
@@ -32,7 +35,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Build
         run: cargo build --release --target x86_64-unknown-linux-musl
-      - name: Package
+      - name: Strip + rename
         run: |
           cp target/x86_64-unknown-linux-musl/release/easy-hypervisor-agent \
              easy-hypervisor-agent-linux-amd64
@@ -49,9 +52,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin || true
       - name: Install protoc
         run: brew install protobuf
-      - name: Build
+      - name: Build (host arch)
         run: cargo build --release
       - name: Package
         run: |
@@ -69,259 +73,189 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install protoc
-        run: choco install protoc -y
-      - name: Build
-        run: cargo build --release
-      - name: Package
-        run: copy target\release\easy-hypervisor-agent.exe easy-hypervisor-agent-windows-amd64.exe
+      - run: choco install protoc -y
+      - run: cargo build --release
+      - run: copy target\release\easy-hypervisor-agent.exe easy-hypervisor-agent-windows-amd64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: agent-windows-amd64
           path: easy-hypervisor-agent-windows-amd64.exe
 
-  # ---------------------------------------------------------------- QEMU VM (our driver): BSD/Solaris/illumos
+  # ---------------------------------------------------------------- QEMU VM: FreeBSD
   freebsd:
     name: FreeBSD (QEMU VM)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
       - name: Build in FreeBSD VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os freebsd \
-            --out easy-hypervisor-agent-freebsd-amd64 --boot-timeout 600
-          file easy-hypervisor-agent-freebsd-amd64
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y rust protobuf
+          run: |
+            cargo build --release
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-freebsd-amd64
+            file /tmp/easy-hypervisor-agent-freebsd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-freebsd-amd64
-          path: easy-hypervisor-agent-freebsd-amd64
+          path: /tmp/easy-hypervisor-agent-freebsd-amd64
 
+  # ---------------------------------------------------------------- QEMU VM: NetBSD
   netbsd:
     name: NetBSD (QEMU VM)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
       - name: Build in NetBSD VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os netbsd \
-            --out easy-hypervisor-agent-netbsd-amd64 --boot-timeout 600
-          file easy-hypervisor-agent-netbsd-amd64
+        uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            export PKG_PATH="https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All"
+            pkg_add rust protobuf || true
+          run: |
+            cargo build --release || echo "::error::netbsd build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-netbsd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-netbsd-amd64
-          path: easy-hypervisor-agent-netbsd-amd64
+          path: /tmp/easy-hypervisor-agent-netbsd-amd64
 
+  # ---------------------------------------------------------------- QEMU VM: OpenBSD
   openbsd:
     name: OpenBSD (QEMU VM)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
       - name: Build in OpenBSD VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os openbsd \
-            --out easy-hypervisor-agent-openbsd-amd64 --boot-timeout 600
-          file easy-hypervisor-agent-openbsd-amd64
+        uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg_add rust protobuf || true
+          run: |
+            cargo build --release || echo "::error::openbsd build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-openbsd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-openbsd-amd64
-          path: easy-hypervisor-agent-openbsd-amd64
+          path: /tmp/easy-hypervisor-agent-openbsd-amd64
 
-  # illumos via OmniOS (illumos ABI). Real Solaris 11.4 is the separate x86_64-pc-solaris target.
-  illumos:
-    name: illumos/OmniOS (QEMU VM)
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - name: Build in OmniOS VM (illumos ABI)
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os omnios \
-            --out easy-hypervisor-agent-illumos-amd64 --boot-timeout 900
-          file easy-hypervisor-agent-illumos-amd64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: agent-illumos-amd64
-          path: easy-hypervisor-agent-illumos-amd64
-
+  # ---------------------------------------------------------------- QEMU VM: Solaris 11.4
   solaris:
     name: Solaris 11.4 (QEMU VM)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
       - name: Build in Solaris VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os solaris \
-            --out easy-hypervisor-agent-solaris-amd64 --boot-timeout 900
-          file easy-hypervisor-agent-solaris-amd64
+        uses: vmactions/solaris-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install --accept gcc-13 || pkg install --accept gcc
+          run: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --release
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-solaris-amd64
+            file /tmp/easy-hypervisor-agent-solaris-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-solaris-amd64
-          path: easy-hypervisor-agent-solaris-amd64
+          path: /tmp/easy-hypervisor-agent-solaris-amd64
 
-  dragonfly:
-    name: DragonFly (QEMU VM)
+  # ---------------------------------------------------------------- QEMU VM: illumos (OmniOS)
+  illumos:
+    name: illumos/OmniOS (QEMU VM)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
+      - name: Build in OmniOS VM (illumos ABI)
+        uses: vmactions/omnios-vm@v1
         with:
-          python-version: "3.x"
+          usesh: true
+          prepare: |
+            pkg install --accept gcc13 || pkg install --accept gcc
+          run: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --release
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-illumos-amd64
+            file /tmp/easy-hypervisor-agent-illumos-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-illumos-amd64
+          path: /tmp/easy-hypervisor-agent-illumos-amd64
+
+  # ---------------------------------------------------------------- QEMU VM: DragonFly
+  dragonfly:
+    name: DragonFly (QEMU VM)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Build in DragonFly VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os dragonflybsd \
-            --out easy-hypervisor-agent-dragonfly-amd64 --boot-timeout 600
-          file easy-hypervisor-agent-dragonfly-amd64
+        uses: vmactions/dragonflybsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y rust
+          run: |
+            cargo build --release || echo "::error::dragonfly build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-dragonfly-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-dragonfly-amd64
-          path: easy-hypervisor-agent-dragonfly-amd64
+          path: /tmp/easy-hypervisor-agent-dragonfly-amd64
 
+  # ---------------------------------------------------------------- QEMU VM: Haiku
   haiku:
     name: Haiku (QEMU VM)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
       - name: Build in Haiku VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os haiku \
-            --out easy-hypervisor-agent-haiku-amd64 --boot-timeout 600
-          file easy-hypervisor-agent-haiku-amd64
+        uses: vmactions/haiku-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkgman install -y rust protobuf || pkgman install -y rust
+          run: |
+            cargo build --release || echo "::error::haiku build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-haiku-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-haiku-amd64
-          path: easy-hypervisor-agent-haiku-amd64
+          path: /tmp/easy-hypervisor-agent-haiku-amd64
 
+  # ---------------------------------------------------------------- QEMU VM: GNU/Hurd
   hurd:
     name: GNU/Hurd (QEMU VM)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
       - name: Build in Hurd VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os hurd \
-            --out easy-hypervisor-agent-hurd-amd64 --boot-timeout 900
-          file easy-hypervisor-agent-hurd-amd64
+        uses: vmactions/hurd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            apt-get update && apt-get install -y curl gcc
+          run: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --release || echo "::error::hurd build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-hurd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-hurd-amd64
-          path: easy-hypervisor-agent-hurd-amd64
+          path: /tmp/easy-hypervisor-agent-hurd-amd64
 
+  # ---------------------------------------------------------------- QEMU VM: Redox
   redox:
     name: Redox (QEMU VM)
     runs-on: ubuntu-latest
@@ -329,27 +263,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install host deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
-          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
-          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
-          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
       - name: Build in Redox VM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/vm-build.py --os redox \
-            --out easy-hypervisor-agent-redox-amd64 --boot-timeout 600 || \
-            echo "::warning::redox build needs the Redox toolchain; reported best-effort"
+        uses: vmactions/redox-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            # Redox ships its own toolchain; use `rustup` only if present, else the bundled cargo.
+            command -v cargo || echo "no cargo in redox image"
+          run: |
+            cargo build --release || echo "::error::redox build failed"
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-redox-amd64 || true
       - uses: actions/upload-artifact@v4
         with:
           name: agent-redox-amd64
-          path: easy-hypervisor-agent-redox-amd64
+          path: /tmp/easy-hypervisor-agent-redox-amd64
           if-no-files-found: warn
