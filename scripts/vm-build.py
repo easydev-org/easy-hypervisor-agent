@@ -240,24 +240,26 @@ def main():
             sys.exit("source sync failed")
 
         # Build inside the guest. Per-OS: (1) ensure a downloader, (2) try the OS's packaged rust,
-        # (3) fall back to rustup. Errors are NOT silenced so the Actions log shows the real reason.
+        # (3) fall back to rustup. Errors are surfaced (not all silenced) so the log shows the real cause.
+        # NOTE: a single unknown package name makes the whole pkg install abort, so only name packages
+        # that exist on each OS (FreeBSD's `rust` already includes cargo).
         if args.os == "freebsd":
-            prep = ("pkg bootstrap -y || true; pkg install -y rust cargo curl || true")
+            prep = ("export ASSUME_ALWAYS_YES=yes; pkg bootstrap -f || true; pkg install -y rust curl")
         elif args.os == "netbsd":
             prep = ("export PKG_PATH=\"https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r)/All\"; "
-                    "pkg_add rust curl || true")
+                    "pkg_add rust curl")
         elif args.os == "openbsd":
-            prep = "pkg_add rust curl || true"
+            prep = "pkg_add rust curl"
         elif args.os == "omnios":
-            prep = "pkg install --accept rust curl || true"
+            prep = "pkg install --accept rust curl"
         elif args.os == "solaris":
-            prep = "pkg install --accept rust curl || true"
+            prep = "pkg install --accept rust curl"
         elif args.os == "dragonflybsd":
-            prep = "pkg install -y rust curl || true"
+            prep = "env ASSUME_ALWAYS_YES=yes pkg install -y rust curl"
         elif args.os == "haiku":
-            prep = "pkgman install -y rust curl || true"
+            prep = "pkgman install -y rust curl"
         elif args.os == "hurd":
-            prep = "apt-get update || true; apt-get install -y cargo rustc curl gcc || true"
+            prep = "apt-get update && apt-get install -y cargo rustc curl gcc"
         elif args.os == "redox":
             prep = "true"
         else:
@@ -278,11 +280,14 @@ def main():
             ". \"$HOME/.cargo/env\" 2>/dev/null || true; "
         )
         guest_script = (
-            "set -e; "
-            + prep + "; "
+            # prep + rustup are best-effort (a package may be missing but rustup still works, or vice
+            # versa); the actual cargo build is what must succeed, so only it inherits strict failure.
+            "printf '=== prep ===\\n'; ( " + prep + " ) || printf 'prep step failed (continuing)\\n'; "
+            "printf '=== rust ===\\n'; "
             + rustup +
-            "cd /tmp/agent-src && cargo build --release; "
-            "cp target/release/easy-hypervisor-agent /tmp/agent-built; "
+            "printf '=== cargo %s ===\\n' \"$( (command -v cargo && cargo --version) 2>&1 )\"; "
+            "cd /tmp/agent-src && cargo build --release && "
+            "cp target/release/easy-hypervisor-agent /tmp/agent-built && "
             "file /tmp/agent-built"
         )
         build = run(ssh_base + [f"{ssh_user}@127.0.0.1", "sh -c " + _sq(guest_script)],
