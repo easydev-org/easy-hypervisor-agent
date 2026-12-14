@@ -263,24 +263,26 @@ jobs:
 
   # ---------------------------------------------------------------- QEMU VM: Redox
   redox:
-    name: Redox (QEMU VM)
+    name: Redox (redoxer via Docker)
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Build in Redox VM
-        uses: vmactions/redox-vm@v1
-        with:
-          usesh: true
-          prepare: |
-            # Redox ships its own toolchain; use `rustup` only if present, else the bundled cargo.
-            command -v cargo || echo "no cargo in redox image"
-          run: |
-            cargo build --release || echo "::error::redox build failed"
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-redox-amd64 || true
+      - name: Build with redoxer in the redoxos/redoxer container
+        run: |
+          # Redox's official CI builds Rust with `redoxer`, which sets up the x86_64-unknown-redox
+          # toolchain + sysroot and links against relibc inside a Redox VM. The redoxos/redoxer image is
+          # the documented CI path (doc.redox-os.org/book/ci.html).
+          docker run --rm -v "$PWD":/src -w /src redoxos/redoxer \
+            redoxer build --release
+      - name: Collect binary
+        run: |
+          cp target/x86_64-unknown-redox/release/easy-hypervisor-agent \
+             easy-hypervisor-agent-redox-amd64 || true
+          file easy-hypervisor-agent-redox-amd64 || true
       - uses: actions/upload-artifact@v4
         with:
           name: agent-redox-amd64
-          path: /tmp/easy-hypervisor-agent-redox-amd64
+          path: easy-hypervisor-agent-redox-amd64
           if-no-files-found: warn
