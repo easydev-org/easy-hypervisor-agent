@@ -155,13 +155,13 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y gcc-13 || pkg install -y gcc
-            # rustup installer needs curl; Solaris base has it under /usr/bin
+            pkg install --accept gcc-13 || pkg install --accept gcc
           run: |
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             . "$HOME/.cargo/env"
-            cargo build --release || echo "::error::solaris build failed"
+            cargo build --release
             cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-solaris-amd64
+            file /tmp/easy-hypervisor-agent-solaris-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-solaris-amd64
@@ -179,12 +179,13 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y gcc13 || pkg install -y gcc
+            pkg install --accept gcc13 || pkg install --accept gcc
           run: |
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             . "$HOME/.cargo/env"
-            cargo build --release || echo "::error::illumos build failed"
+            cargo build --release
             cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-illumos-amd64
+            file /tmp/easy-hypervisor-agent-illumos-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-illumos-amd64
