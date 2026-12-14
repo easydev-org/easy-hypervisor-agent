@@ -260,7 +260,7 @@ jobs:
     name: Redox (QEMU VM)
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build in Redox VM
