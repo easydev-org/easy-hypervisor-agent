@@ -17,7 +17,6 @@ No third-party action, no node, no anyvm.py: just python3 + qemu + ssh, all stan
 import argparse
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -64,11 +63,31 @@ def pick_release(assets, prefix, preferred=None):
     return sorted(names, key=key)[-1]
 
 
-def download(url, dest):
+def download(url, dest, retries=4):
     print(f"  GET {url}")
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=600) as r, open(dest, "wb") as f:
-        shutil.copyfileobj(r, f)
+    last = None
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(url, headers=UA)
+        try:
+            with urllib.request.urlopen(req, timeout=1800) as r, open(dest, "wb") as f:
+                total = 0
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    total += len(chunk)
+                # GitHub release assets advertise Content-Length; verify we got it all.
+                expect = r.headers.get("Content-Length")
+                if expect is not None and int(expect) != total:
+                    raise IOError(f"short read: {total} of {expect} bytes")
+                print(f"    ok {total} bytes")
+                return
+        except Exception as e:  # noqa: BLE001
+            last = e
+            print(f"    attempt {attempt}/{retries} failed: {e}")
+            time.sleep(3 * attempt)
+    raise IOError(f"download failed after {retries} tries: {last}")
 
 
 def wait_port(port, deadline):
@@ -282,10 +301,13 @@ def main():
         guest_script = (
             # prep + rustup are best-effort (a package may be missing but rustup still works, or vice
             # versa); the actual cargo build is what must succeed, so only it inherits strict failure.
+            "PATH=/usr/local/bin:/usr/pkg/bin:/opt/local/bin:/usr/bin:/bin:/sbin:/usr/sbin:$PATH; "
+            "export PATH; "
             "printf '=== prep ===\\n'; ( " + prep + " ) || printf 'prep step failed (continuing)\\n'; "
             "printf '=== rust ===\\n'; "
             + rustup +
-            "printf '=== cargo %s ===\\n' \"$( (command -v cargo && cargo --version) 2>&1 )\"; "
+            "command -v cargo || printf 'cargo NOT on PATH\\n'; "
+            "cargo --version 2>&1 || true; "
             "cd /tmp/agent-src && cargo build --release && "
             "cp target/release/easy-hypervisor-agent /tmp/agent-built && "
             "file /tmp/agent-built"
