@@ -91,7 +91,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -117,7 +121,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -143,7 +151,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -170,7 +182,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -196,7 +212,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -222,7 +242,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -248,7 +272,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -274,7 +302,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -301,7 +333,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils zstd
-          test -c /dev/kvm && echo "KVM ok" || { echo "::error::no /dev/kvm"; exit 1; }
+          test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
+          # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
+          # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
