@@ -99,7 +99,6 @@ def main():
     args = ap.parse_args()
 
     ssh_user = args.user or ("user" if args.os == "haiku" else "root")
-    ssport = int(args.ssh_port)
     work = tempfile.mkdtemp(prefix=f"vm-{args.os}-")
     print(f"workdir {work}")
 
