@@ -101,6 +101,25 @@ def wait_port(port, deadline):
     return False
 
 
+def parse_size(s):
+    """Parse '16G'/'512M'/'1024' into bytes."""
+    s = str(s).strip().upper()
+    mult = 1
+    if s.endswith("G"):
+        mult = 1 << 30
+        s = s[:-1]
+    elif s.endswith("M"):
+        mult = 1 << 20
+        s = s[:-1]
+    elif s.endswith("K"):
+        mult = 1 << 10
+        s = s[:-1]
+    try:
+        return int(float(s) * mult)
+    except ValueError:
+        return 0
+
+
 def decompress_with_retry(url, zst_path, out_path, attempts=3):
     """Decompress the .zst; if it's truncated, re-download and retry. GitHub release assets redirect to
     objects.githubusercontent.com and a connection can drop a few bytes short even when the byte count
@@ -285,12 +304,21 @@ def main():
     if not decompress_with_retry(assets[qcow_name], qcow_zst, qcow):
         sys.exit("zstd decompress failed after retries (download truncated)")
 
-    # Grow the disk so the in-guest rust toolchain (rust+cargo is ~2 GiB on disk) fits. qcow2 grows the
-    # virtual size; the guest filesystem usually auto-extends on boot (FreeBSD/illumos) or we expand it
-    # in-guest below if needed.
+    # The image's virtual size is already large (FreeBSD's is ~205 GiB), so there is nothing to grow for
+    # rust. Only grow a genuinely small image; never shrink.
     if args.disk_grow:
-        subprocess.run(["qemu-img", "resize", qcow, args.disk_grow], check=False)
-        print(f"  grew disk to {args.disk_grow}")
+        try:
+            cur = subprocess.run(["qemu-img", "info", "-f", "qcow2", "--output=json", qcow],
+                                 capture_output=True, text=True)
+            cur_bytes = json.loads(cur.stdout).get("virtual-size", 0) if cur.returncode == 0 else 0
+        except Exception:
+            cur_bytes = 0
+        want = parse_size(args.disk_grow)
+        if cur_bytes and want and want > cur_bytes:
+            subprocess.run(["qemu-img", "resize", qcow, args.disk_grow], check=False)
+            print(f"  grew disk {cur_bytes} -> {args.disk_grow}")
+        else:
+            print(f"  disk already {cur_bytes} bytes (>= {args.disk_grow}); no grow needed")
 
     # Pick a free TCP port for the ssh hostfwd.
     def free_port():
@@ -465,12 +493,38 @@ def main():
             "cp target/release/easy-hypervisor-agent /tmp/agent-built && "
             "file /tmp/agent-built"
         )
-        build = run(ssh_base + [f"{ssh_user}@127.0.0.1", "sh -c " + _sq(guest_script)],
-                    capture_output=True, text=True)
-        print(build.stdout)
-        print(build.stderr[-3000:])
-        if build.returncode != 0:
-            sys.exit("guest build failed")
+        # Run the build DETACHED in the guest (setsid + logfile + done-marker), then poll with FRESH ssh
+        # connections. A single long ssh session drops on a slow guest (pkg pulling 343 MiB over slirp,
+        # then a full cargo release build); detaching makes the work independent of the connection.
+        remote = ("rm -f /tmp/build.log /tmp/build.done; "
+                  "nohup sh -c " + _sq(guest_script) + " > /tmp/build.log 2>&1; "
+                  "echo $? > /tmp/build.done")
+        run(ssh_base + [f"{ssh_user}@127.0.0.1",
+                        "sh -c " + _sq(remote)], capture_output=True)
+        # Poll for the done-marker (up to 40 min).
+        build_deadline = time.time() + 2400
+        done = False
+        while time.time() < build_deadline:
+            time.sleep(20)
+            if proc.poll() is not None:
+                print("  qemu exited during build; serial tail:", serial_tail(2000))
+                break
+            chk = subprocess.run(ssh_base + [f"{ssh_user}@127.0.0.1", "cat /tmp/build.done 2>/dev/null"],
+                                 capture_output=True, text=True)
+            if chk.stdout.strip() != "":
+                done = True
+                break
+            print(f"  build running… ({int(time.time())})s")
+        # Pull the full build log for diagnosis either way.
+        log = subprocess.run(ssh_base + [f"{ssh_user}@127.0.0.1", "cat /tmp/build.log 2>/dev/null"],
+                             capture_output=True, text=True)
+        print("\n" + log.stdout[-6000:])
+        if not done:
+            sys.exit("guest build did not finish in time")
+        code = subprocess.run(ssh_base + [f"{ssh_user}@127.0.0.1", "cat /tmp/build.done"],
+                              capture_output=True, text=True).stdout.strip()
+        if code not in ("0", ""):
+            sys.exit(f"guest build failed (exit {code})")
 
         # Pull the binary back.
         r = run(scp_base + [f"{ssh_user}@127.0.0.1:/tmp/agent-built", args.out])
