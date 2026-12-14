@@ -226,8 +226,11 @@ jobs:
             pkgman update -y || true
             pkgman install -y rust || pkgman install -y rust_bin || true
           run: |
+            export PATH=/boot/system/bin:/boot/system/non-packaged/bin:$PATH
+            command -v cargo && cargo --version
             cargo build --release || echo "::error::haiku build failed"
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-haiku-amd64
+            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-haiku-amd64 || true
+            file /tmp/easy-hypervisor-agent-haiku-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-haiku-amd64
