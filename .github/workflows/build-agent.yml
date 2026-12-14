@@ -31,6 +31,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Build
         run: cargo build --release --target x86_64-unknown-linux-musl
       - name: Strip + rename
@@ -51,6 +53,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin || true
+      - name: Install protoc
+        run: brew install protobuf
       - name: Build (host arch)
         run: cargo build --release
       - name: Package
@@ -69,6 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - run: choco install protoc -y
       - run: cargo build --release
       - run: copy target\release\easy-hypervisor-agent.exe easy-hypervisor-agent-windows-amd64.exe
       - uses: actions/upload-artifact@v4
