@@ -20,6 +20,7 @@ import os
 import socket
 import subprocess
 import sys
+import shutil
 import tempfile
 import time
 import urllib.request
@@ -104,6 +105,116 @@ def _sq(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 
+def _find_firmware():
+    """Locate an x86_64 UEFI CODE firmware (edk2/OVMF) on the host. Returns (code, vars_template) or
+    (None, None). FreeBSD/NetBSD/OpenBSD pc images are built for UEFI and will not boot on SeaBIOS."""
+    code_candidates = [
+        "/usr/share/OVMF/OVMF_CODE_4M.fd",
+        "/usr/share/OVMF/OVMF_CODE.fd",
+        "/usr/share/ovmf/OVMF.fd",
+        "/usr/share/edk2/x64/OVMF_CODE.fd",
+        "/usr/share/edk2/ovmf/OVMF_CODE.fd",
+        "/usr/share/qemu/edk2-x86_64-code.fd",
+        "/opt/qemu-virgl/share/qemu/edk2-x86_64-code.fd",
+    ]
+    vars_candidates = [
+        "/usr/share/OVMF/OVMF_VARS_4M.fd",
+        "/usr/share/OVMF/OVMF_VARS.fd",
+        "/usr/share/edk2/x86_64/OVMF_VARS.fd",
+        "/usr/share/qemu/edk2-x86_64-vars.fd",
+        "/opt/qemu-virgl/share/qemu/edk2-x86_64-vars.fd",
+    ]
+    code = next((p for p in code_candidates if os.path.exists(p)), None)
+    vars_t = next((p for p in vars_candidates if os.path.exists(p)), None)
+    return code, vars_t
+
+
+def rewrite_qemu_spec(raw, qemu_bin, disk, ssport, serial, work, vars_path):
+    """Take anyvm's exact qemu arg list for an OS and rewrite only the per-run paths/ports."""
+    code_fw, vars_fw = _find_firmware()
+    out = [qemu_bin]
+    i = 1
+    n = len(raw)
+    while i < n:
+        a = raw[i]
+        nxt = raw[i + 1] if i + 1 < n else None
+        if a == "-chardev":
+            # serial chardev: repoint logfile, drop its own port; we use -serial file: below.
+            out.extend(["-chardev", f"file,id=serial0,path={serial}"])
+            i += 2
+            continue
+        if a == "-serial":
+            out.extend(["-serial", "chardev:serial0"])
+            i += 2
+            continue
+        if a == "-netdev":
+            # keep the subnet/NIC expectations but repoint the ssh hostfwd to our chosen localhost port.
+            v = nxt
+            # preserve the guest port the spec targets (22 normally, 23 for redox's telnet)
+            guest_port = "22"
+            for p in v.split(","):
+                if p.startswith("hostfwd=") and "-:" in p:
+                    guest_port = p.rsplit("-:", 1)[1]
+                    break
+            parts = [p for p in v.split(",") if not p.startswith("hostfwd=")]
+            parts.append(f"hostfwd=tcp:127.0.0.1:{ssport}-:{guest_port}")
+            out.extend(["-netdev", ",".join(parts)])
+            i += 2
+            continue
+        if a == "-drive":
+            v = nxt
+            if "if=pflash" in v:
+                # UEFI pflash: rewrite to the runner's firmware; the writable one gets our vars copy.
+                if "readonly=on" in v or "readonly" in v:
+                    if code_fw:
+                        out.extend(["-drive", f"if=pflash,format=raw,readonly=on,file={code_fw}"])
+                    # if no fw, drop (falls back to BIOS)
+                else:
+                    if vars_fw:
+                        import shutil as _sh
+                        try:
+                            _sh.copyfile(vars_fw, vars_path)
+                            out.extend(["-drive", f"if=pflash,format=raw,file={vars_path}"])
+                        except OSError:
+                            pass
+                i += 2
+                continue
+            # disk drive: rewrite the file= to our qcow, keep if=/discard/etc.
+            segs = [s for s in v.split(",") if not s.startswith("file=")]
+            out.extend(["-drive", f"file={disk}," + ",".join(segs)])
+            i += 2
+            continue
+        if a == "-display":
+            out.extend(["-display", "none"])
+            i += 2
+            continue
+        if a == "-monitor":
+            out.extend(["-monitor", "none"])
+            i += 2
+            continue
+        if a in ("-vga",):
+            # graphics are off with -display none; keep the arg harmless by dropping it
+            i += 2
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+
+def fallback_qemu(qemu_bin, disk, ssport, serial, cpus, mem):
+    """Minimal command if no captured spec exists (should not happen for our OS set)."""
+    code_fw, vars_fw = _find_firmware()
+    cmd = [
+        qemu_bin, "-machine", "pc,accel=kvm", "-cpu", "host", "-smp", str(cpus), "-m", str(mem),
+        "-drive", f"file={disk},format=qcow2,if=virtio,discard=unmap",
+        "-rtc", "base=utc,clock=host,driftfix=slew",
+        "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{ssport}-:22",
+        "-device", "e1000,netdev=net0",
+        "-display", "none", "-serial", f"file:{serial}", "-monitor", "none",
+    ]
+    return cmd
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--os", required=True, help="builder os name, e.g. freebsd, omnios, solaris, haiku")
@@ -114,6 +225,7 @@ def main():
     ap.add_argument("--cpus", default="4")
     ap.add_argument("--ssh-port", default="auto")
     ap.add_argument("--boot-timeout", type=int, default=600)
+    ap.add_argument("--disk-grow", default="16G", help="grow the qcow2 to this size (needs room for rust ~2GiB)")
     ap.add_argument("--user", default=None, help="ssh user (default: root, or 'user' for haiku)")
     args = ap.parse_args()
 
@@ -148,6 +260,13 @@ def main():
     if rzst.returncode != 0:
         sys.exit("zstd decompress failed")
 
+    # Grow the disk so the in-guest rust toolchain (rust+cargo is ~2 GiB on disk) fits. qcow2 grows the
+    # virtual size; the guest filesystem usually auto-extends on boot (FreeBSD/illumos) or we expand it
+    # in-guest below if needed.
+    if args.disk_grow:
+        subprocess.run(["qemu-img", "resize", qcow, args.disk_grow], check=False)
+        print(f"  grew disk to {args.disk_grow}")
+
     # Pick a free TCP port for the ssh hostfwd.
     def free_port():
         s = socket.socket()
@@ -158,32 +277,22 @@ def main():
 
     ssport = args.ssh_port if args.ssh_port not in ("0", "auto") else free_port()
     ssport = int(ssport)
-
-    # qemu args: default to a plain pc + virtio disk + user net with ssh hostfwd. Honour a few profile
-    # fields (machine type / net card) so guests that need pc+e1000 vs virtio work.
-    machine = profile.get("machine_type") or "pc"
-    net_card = profile.get("net_card") or "virtio-net-pci"
-    disk_if = profile.get("disk_if") or "virtio"
-    ifname = "virtio-blk-pci" if disk_if == "virtio" else "ide-hd"
-    drive = f"file={qcow},if=none,format=qcow2,id=hd0,cache=writeback"
     serial = os.path.join(work, "serial.log")
-    qemu = [
-        "qemu-system-x86_64",
-        "-machine", machine,
-        "-accel", "kvm",
-        "-cpu", "max",
-        "-smp", args.cpus,
-        "-m", args.mem,
-        "-nodefaults",
-        "-drive", drive,
-        "-device", f"{ifname},drive=hd0",
-        "-netdev", f"user,id=n0,hostfwd=tcp:127.0.0.1:{ssport}-:22",
-        "-device", f"{net_card},netdev=n0",
-        "-device", "virtio-rng-pci",
-        "-display", "none",
-        "-serial", f"file:{serial}",
-        "-monitor", "none",
-    ]
+
+    # Build the qemu command from the EXACT spec anyvm uses for this OS (scripts/qemu-specs/<os>.json,
+    # captured via `anyvm.py --dry-run`). We only rewrite the pieces that must change per run: the qemu
+    # binary, the disk path, the ssh hostfwd port, the serial log path, the monitor and display, and the
+    # UEFI firmware paths (resolved to the runner's edk2). Everything else (machine opts, cpu model, net
+    # card, rtc, vga, rng) is kept verbatim — a wrong net subnet or NIC model is exactly what stopped
+    # sshd from being reachable.
+    spec_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qemu-specs", f"{args.os}.json")
+    qemu_bin = shutil.which("qemu-system-x86_64") or "qemu-system-x86_64"
+    vars_path = os.path.join(work, "efi-vars.fd")
+    if os.path.exists(spec_path):
+        raw = json.load(open(spec_path))["qemu"]
+        qemu = rewrite_qemu_spec(raw, qemu_bin, qcow, ssport, serial, work, vars_path)
+    else:
+        qemu = fallback_qemu(qemu_bin, qcow, ssport, serial, args.cpus, args.mem)
     print("  qemu:", " ".join(qemu))
     proc = subprocess.Popen(qemu)
 
@@ -210,37 +319,34 @@ def main():
         return subprocess.run(cmd, **kw)
 
     try:
-        # Wait for SSH to answer as the guest user.
+        # Wait for the ssh TCP port, aborting early if qemu dies.
         deadline = time.time() + args.boot_timeout
         print(f"  waiting for ssh on :{ssport} (up to {args.boot_timeout}s)")
-        # Guard: if qemu dies (bad image/args), stop early instead of waiting the full timeout.
-        waited = time.time()
+        opened = False
         while time.time() < deadline:
             if proc.poll() is not None:
                 print("  qemu exited early; serial tail:", serial_tail())
                 sys.exit("qemu exited before ssh")
             if wait_port(ssport, min(deadline, time.time() + 5)):
+                opened = True
                 break
-        if proc.poll() is not None:
-            print("  qemu exited early; serial tail:", serial_tail())
-            sys.exit("qemu exited before ssh")
-        if not wait_port(ssport, deadline):
-            print("  serial tail:")
-            try:
-                print(open(serial, errors="replace").read()[-3000:])
-            except OSError:
-                pass
+        if not opened:
+            print("  serial tail:", serial_tail(3000))
             sys.exit("ssh port never opened")
-        # The port may open before sshd is ready; retry an actual command.
+        # The port may open before sshd is ready; retry an actual command (quietly, every ~30s log).
         up = False
+        attempt = 0
         while time.time() < deadline:
-            r = run(ssh_base + [f"{ssh_user}@127.0.0.1", "true"], capture_output=True)
+            attempt += 1
+            r = subprocess.run(ssh_base + [f"{ssh_user}@127.0.0.1", "true"], capture_output=True)
             if r.returncode == 0:
                 up = True
                 break
+            if attempt % 6 == 1:
+                print(f"  ssh auth attempt {attempt}: {r.stderr.decode(errors='replace').strip()[:120]}")
             time.sleep(5)
         if not up:
-            print(open(serial, errors="replace").read()[-3000:])
+            print("  serial tail:", serial_tail(3000))
             sys.exit("ssh never authenticated")
 
         # Prepare a build dir on the guest, stream the repo in via tar-over-ssh.

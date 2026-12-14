@@ -90,7 +90,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -120,7 +120,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -150,7 +150,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -181,7 +181,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -211,7 +211,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -241,7 +241,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -271,7 +271,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -301,7 +301,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
@@ -332,7 +332,7 @@ jobs:
       - name: Install host deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils zstd
+          sudo apt-get install -y qemu-system-x86 qemu-utils zstd ovmf
           test -c /dev/kvm || { echo "::error::no /dev/kvm"; exit 1; }
           # GitHub-hosted runners expose /dev/kvm but the runner user is not in the kvm group; qemu's
           # -accel kvm needs it open. vmactions does exactly this; we do it ourselves.
