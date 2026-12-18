@@ -181,16 +181,9 @@ pub fn is_root() -> bool {
 pub fn do_shutdown(mode: pb::Mode2) {
     // Solaris/illumos shutdown(8) uses `-i<runlevel> -g<grace> -y`, not the BSD `-p now` form.
     // Using the wrong form leaves the filesystem dirty (or never powers off).
-    #[cfg(any(target_os = "solaris", target_os = "illumos"))]
-    let cmds: &[&[&str]] = match mode {
-        // /usr/sbin/shutdown is a wrapper that fails with "can't check user id" when started by a
-        // daemon without a tty; init(1) itself does the clean runlevel transition (5=poweroff,
-        // 6=reboot, 0=halt).
-        pb::Mode2::Reboot => &[&["/sbin/init", "6"]],
-        pb::Mode2::Halt => &[&["/sbin/init", "0"]],
-        _ => &[&["/sbin/init", "5"]],
-    };
-    #[cfg(not(any(target_os = "solaris", target_os = "illumos")))]
+    // Solaris/illumos ship /sbin/poweroff, /usr/sbin/halt and /usr/sbin/reboot (the same
+    // commands the old Go agent used successfully). shutdown(8) is a wrapper that rejects
+    // tty-less daemons, so prefer poweroff/halt/reboot first.
     let cmds: &[&[&str]] = match mode {
         pb::Mode2::Reboot => &[&["reboot"], &["systemctl", "reboot"], &["shutdown", "-r", "now"]],
         pb::Mode2::Halt => &[&["halt", "-p"], &["systemctl", "halt"], &["shutdown", "-h", "now"]],
