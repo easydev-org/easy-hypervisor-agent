@@ -179,6 +179,15 @@ pub fn is_root() -> bool {
 }
 
 pub fn do_shutdown(mode: pb::Mode2) {
+    // Solaris/illumos shutdown(8) uses `-i<runlevel> -g<grace> -y`, not the BSD `-p now` form.
+    // Using the wrong form leaves the filesystem dirty (or never powers off).
+    #[cfg(any(target_os = "solaris", target_os = "illumos"))]
+    let cmds: &[&[&str]] = match mode {
+        pb::Mode2::Reboot => &[&["/usr/sbin/shutdown", "-y", "-i6", "-g0"], &["/usr/sbin/reboot"]],
+        pb::Mode2::Halt => &[&["/usr/sbin/shutdown", "-y", "-i0", "-g0"], &["/usr/sbin/halt"]],
+        _ => &[&["/usr/sbin/shutdown", "-y", "-i5", "-g0"]],
+    };
+    #[cfg(not(any(target_os = "solaris", target_os = "illumos")))]
     let cmds: &[&[&str]] = match mode {
         pb::Mode2::Reboot => &[&["reboot"], &["systemctl", "reboot"], &["shutdown", "-r", "now"]],
         pb::Mode2::Halt => &[&["halt", "-p"], &["systemctl", "halt"], &["shutdown", "-h", "now"]],
