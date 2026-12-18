@@ -102,8 +102,10 @@ jobs:
           prepare: |
             pkg install -y rust protobuf
           run: |
-            RUSTFLAGS="-C target-feature=+crt-static" cargo build --release
-            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-freebsd-amd64
+            # target-scoped flags only: a global RUSTFLAGS would also apply to host proc-macros.
+            CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_RUSTFLAGS="-C target-feature=+crt-static" \
+              cargo build --release --target x86_64-unknown-freebsd
+            cp target/x86_64-unknown-freebsd/release/easy-hypervisor-agent easy-hypervisor-agent-freebsd-amd64
             file easy-hypervisor-agent-freebsd-amd64
             if readelf -d easy-hypervisor-agent-freebsd-amd64 2>/dev/null | grep -q NEEDED; then
               echo "::error::freebsd agent is not static"; exit 1
