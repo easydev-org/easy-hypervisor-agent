@@ -95,12 +95,12 @@ jobs:
             pkg install -y rust protobuf
           run: |
             cargo build --release
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-freebsd-amd64
-            file /tmp/easy-hypervisor-agent-freebsd-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-freebsd-amd64
+            file easy-hypervisor-agent-freebsd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-freebsd-amd64
-          path: /tmp/easy-hypervisor-agent-freebsd-amd64
+          path: easy-hypervisor-agent-freebsd-amd64
 
   # ---------------------------------------------------------------- QEMU VM: NetBSD
   netbsd:
@@ -117,11 +117,11 @@ jobs:
             pkg_add rust protobuf || true
           run: |
             cargo build --release || echo "::error::netbsd build failed"
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-netbsd-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-netbsd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-netbsd-amd64
-          path: /tmp/easy-hypervisor-agent-netbsd-amd64
+          path: easy-hypervisor-agent-netbsd-amd64
 
   # ---------------------------------------------------------------- QEMU VM: OpenBSD
   openbsd:
@@ -137,11 +137,11 @@ jobs:
             pkg_add rust protobuf || true
           run: |
             cargo build --release || echo "::error::openbsd build failed"
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-openbsd-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-openbsd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-openbsd-amd64
-          path: /tmp/easy-hypervisor-agent-openbsd-amd64
+          path: easy-hypervisor-agent-openbsd-amd64
 
   # ---------------------------------------------------------------- QEMU VM: Solaris 11.4
   solaris:
@@ -160,12 +160,12 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             . "$HOME/.cargo/env"
             cargo build --release
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-solaris-amd64
-            file /tmp/easy-hypervisor-agent-solaris-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-solaris-amd64
+            file easy-hypervisor-agent-solaris-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-solaris-amd64
-          path: /tmp/easy-hypervisor-agent-solaris-amd64
+          path: easy-hypervisor-agent-solaris-amd64
 
   # ---------------------------------------------------------------- QEMU VM: illumos (OmniOS)
   illumos:
@@ -184,12 +184,12 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             . "$HOME/.cargo/env"
             cargo build --release
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-illumos-amd64
-            file /tmp/easy-hypervisor-agent-illumos-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-illumos-amd64
+            file easy-hypervisor-agent-illumos-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-illumos-amd64
-          path: /tmp/easy-hypervisor-agent-illumos-amd64
+          path: easy-hypervisor-agent-illumos-amd64
 
   # ---------------------------------------------------------------- QEMU VM: DragonFly
   dragonfly:
@@ -205,11 +205,11 @@ jobs:
             pkg install -y rust
           run: |
             cargo build --release || echo "::error::dragonfly build failed"
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-dragonfly-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-dragonfly-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-dragonfly-amd64
-          path: /tmp/easy-hypervisor-agent-dragonfly-amd64
+          path: easy-hypervisor-agent-dragonfly-amd64
 
   # ---------------------------------------------------------------- QEMU VM: Haiku
   haiku:
@@ -229,12 +229,12 @@ jobs:
             export PATH=/boot/system/bin:/boot/system/non-packaged/bin:$PATH
             command -v cargo && cargo --version
             cargo build --release || echo "::error::haiku build failed"
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-haiku-amd64 || true
-            file /tmp/easy-hypervisor-agent-haiku-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-haiku-amd64 || true
+            file easy-hypervisor-agent-haiku-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-haiku-amd64
-          path: /tmp/easy-hypervisor-agent-haiku-amd64
+          path: easy-hypervisor-agent-haiku-amd64
 
   # ---------------------------------------------------------------- QEMU VM: GNU/Hurd
   hurd:
@@ -254,12 +254,12 @@ jobs:
           run: |
             command -v cargo && cargo --version
             cargo build --release || echo "::error::hurd build failed"
-            cp target/release/easy-hypervisor-agent /tmp/easy-hypervisor-agent-hurd-amd64
-            file /tmp/easy-hypervisor-agent-hurd-amd64
+            cp target/release/easy-hypervisor-agent easy-hypervisor-agent-hurd-amd64
+            file easy-hypervisor-agent-hurd-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: agent-hurd-amd64
-          path: /tmp/easy-hypervisor-agent-hurd-amd64
+          path: easy-hypervisor-agent-hurd-amd64
 
   # ---------------------------------------------------------------- QEMU VM: Redox
   redox:
