@@ -90,8 +90,11 @@ jobs:
       - name: Build in FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
-          # pin to the FreeBSD release used by the FileOS appliance (15.0-RELEASE)
-          release: '15.0'
+          # The FileOS appliance is FreeBSD 15.0 (libc.so.7, max symbol version FBSD_1.8).
+          # The 15.0 VM's pkg repo now ships cargo built for 15.1+/16 requiring FBSD_1.9,
+          # which cannot run on 15.0. Building on 14.5 yields a libc.so.7 binary whose
+          # symbol versions (<= FBSD_1.7) are a subset of 15.0's, so it runs on 15.0.
+          release: '14.5'
           usesh: true
           prepare: |
             pkg install -y rust protobuf
