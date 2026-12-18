@@ -183,9 +183,12 @@ pub fn do_shutdown(mode: pb::Mode2) {
     // Using the wrong form leaves the filesystem dirty (or never powers off).
     #[cfg(any(target_os = "solaris", target_os = "illumos"))]
     let cmds: &[&[&str]] = match mode {
-        pb::Mode2::Reboot => &[&["/usr/sbin/shutdown", "-y", "-i6", "-g0"], &["/usr/sbin/reboot"]],
-        pb::Mode2::Halt => &[&["/usr/sbin/shutdown", "-y", "-i0", "-g0"], &["/usr/sbin/halt"]],
-        _ => &[&["/usr/sbin/shutdown", "-y", "-i5", "-g0"]],
+        // /usr/sbin/shutdown is a wrapper that fails with "can't check user id" when started by a
+        // daemon without a tty; init(1) itself does the clean runlevel transition (5=poweroff,
+        // 6=reboot, 0=halt).
+        pb::Mode2::Reboot => &[&["/sbin/init", "6"]],
+        pb::Mode2::Halt => &[&["/sbin/init", "0"]],
+        _ => &[&["/sbin/init", "5"]],
     };
     #[cfg(not(any(target_os = "solaris", target_os = "illumos")))]
     let cmds: &[&[&str]] = match mode {
