@@ -90,6 +90,8 @@ jobs:
       - name: Build in FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
+          # pin to the FreeBSD release used by the FileOS appliance (15.0-RELEASE)
+          release: '15.0'
           usesh: true
           prepare: |
             pkg install -y rust protobuf
@@ -202,6 +204,8 @@ jobs:
       - name: Build in DragonFly VM
         uses: vmactions/dragonflybsd-vm@v1
         with:
+          # pin to the DragonFly release used by the FileOS appliance (6.4.x)
+          release: '6.4'
           usesh: true
           prepare: |
             pkg install -y rust
