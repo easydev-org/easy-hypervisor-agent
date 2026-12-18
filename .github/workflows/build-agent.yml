@@ -94,18 +94,20 @@ jobs:
       - name: Build in FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
-          # The FileOS appliance is FreeBSD 15.0 (libc.so.7, max symbol version FBSD_1.8).
-          # The 15.0 VM's pkg repo now ships cargo built for 15.1+/16 requiring FBSD_1.9,
-          # which cannot run on 15.0. Building on 14.5 yields a libc.so.7 binary whose
-          # symbol versions (<= FBSD_1.7) are a subset of 15.0's, so it runs on 15.0.
+          # Build a fully static binary: it carries its own libc/threads/unwinder, so the same
+          # agent runs on every FreeBSD release (13/14/15/16) and on FreeBSD-base derivatives
+          # such as GhostBSD, independent of the host's FBSD_* symbol versions.
           release: '14.5'
           usesh: true
           prepare: |
             pkg install -y rust protobuf
           run: |
-            cargo build --release
+            RUSTFLAGS="-C target-feature=+crt-static" cargo build --release
             cp target/release/easy-hypervisor-agent easy-hypervisor-agent-freebsd-amd64
             file easy-hypervisor-agent-freebsd-amd64
+            if readelf -d easy-hypervisor-agent-freebsd-amd64 2>/dev/null | grep -q NEEDED; then
+              echo "::error::freebsd agent is not static"; exit 1
+            fi
       - uses: actions/upload-artifact@v4
         with:
           name: agent-freebsd-amd64
