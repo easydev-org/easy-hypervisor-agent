@@ -132,6 +132,8 @@ jobs:
       - name: Build in OpenBSD VM
         uses: vmactions/openbsd-vm@v1
         with:
+          # build on OpenBSD 7.8 to match the FileOS appliance image (7.8: libc 102.0, libc++abi 9.0)
+          release: '7.8'
           usesh: true
           prepare: |
             pkg_add rust protobuf || true
