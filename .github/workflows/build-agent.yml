@@ -31,24 +31,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
-      - name: Install protoc + musl toolchain
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler musl-tools
-      - name: Build (dynamic musl)
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Build (static musl)
         run: |
-          # Dynamic musl build: the agent links against the appliance's own /lib/ld-musl-x86_64.so.1
-          # (saves ~90KB vs static). -C target-feature=-crt-static switches off static-pie.
-          # Ubuntu's musl 1.2.5 has no _dl_find_object (added 1.2.6), which libgcc_eh's unwinder
-          # references; provide a 1-line stub. libgcc_eh/libgcc are still linked statically into the
-          # agent, so the only NEEDED entry is musl's libc.so.
-          GCCDIR=$(dirname "$(gcc -print-libgcc-file-name)")
-          mkdir -p /tmp/musllib
-          printf 'int _dl_find_object(void *a, void *r){(void)a;(void)r;return -1;}\n' > /tmp/musllib/stub.c
-          musl-gcc -c -O2 -o /tmp/musllib/stub.o /tmp/musllib/stub.c
-          ar rcs /tmp/musllib/libstub.a /tmp/musllib/stub.o
-          printf 'INPUT(%s/libgcc_eh.a %s/libgcc.a /tmp/musllib/libstub.a)\n' "$GCCDIR" "$GCCDIR" > /tmp/musllib/libgcc_s.so
-          RUSTFLAGS="-C target-feature=-crt-static -C linker=musl-gcc -L /tmp/musllib" \
-            cargo build --release --target x86_64-unknown-linux-musl
-          readelf -l target/x86_64-unknown-linux-musl/release/easy-hypervisor-agent | grep -q 'ld-musl-x86_64.so.1'
+          # Static musl: zero runtime dependencies, so the same binary runs on every Linux
+          # distribution (Alpine/musl, Debian/Ubuntu/Fedora/RHEL/glibc, ...).
+          cargo build --release --target x86_64-unknown-linux-musl
+          readelf -l target/x86_64-unknown-linux-musl/release/easy-hypervisor-agent | grep -qv 'Requesting program interpreter'
       - name: Strip + rename
         run: |
           cp target/x86_64-unknown-linux-musl/release/easy-hypervisor-agent \
